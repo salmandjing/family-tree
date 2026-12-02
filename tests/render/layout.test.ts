@@ -14,24 +14,14 @@ import {
 } from '@/render/viewPrefs';
 
 describe('layoutFor', () => {
-  it('focus on desktop: 3 generations up, 2 down, full cards, vertical', () => {
-    const c = layoutFor('focus', false);
+  it('desktop: 3 generations up, 2 down, full cards, vertical', () => {
+    const c = layoutFor(false);
     expect(c).toMatchObject({ orientation: 'vertical', ancestryDepth: 3, progenyDepth: 2, compact: false });
   });
 
-  it('focus on mobile: 2 up, 1 down, compact cards', () => {
-    const c = layoutFor('focus', true);
+  it('mobile: 2 up, 1 down, compact cards', () => {
+    const c = layoutFor(true);
     expect(c).toMatchObject({ ancestryDepth: 2, progenyDepth: 1, compact: true });
-  });
-
-  it('overview: unlimited depth, horizontal, compact, same on any width', () => {
-    for (const narrow of [false, true]) {
-      const c = layoutFor('overview', narrow);
-      expect(c.orientation).toBe('horizontal');
-      expect(c.ancestryDepth).toBeUndefined();
-      expect(c.progenyDepth).toBeUndefined();
-      expect(c.compact).toBe(true);
-    }
   });
 });
 

@@ -9,7 +9,10 @@ import { backupEnabled, getStoredPassphrase } from './app/config';
 import { hasRenderableData } from './render/adapter';
 import { Toolbar } from './ui/Toolbar';
 import { TreeCanvas, type FocusRequest } from './ui/TreeCanvas';
-import type { ViewMode } from './render/familyChart';
+import { OverviewList } from './ui/OverviewList';
+import { loadLastMainId } from './render/viewPrefs';
+
+type ViewMode = 'focus' | 'overview';
 import { PersonCard } from './ui/PersonCard';
 import { EmptyState } from './ui/EmptyState';
 import { HistoryPanel } from './ui/HistoryPanel';
@@ -64,12 +67,13 @@ function Workspace() {
       <main className="workspace">
         {hasRenderableData(tree) ? (
           <>
-            <TreeCanvas
-              onSelect={select}
-              onOverviewPick={focusOn}
-              focusRequest={focusRequest}
-              mode={viewMode}
-            />
+            <TreeCanvas onSelect={select} focusRequest={focusRequest} />
+            {viewMode === 'overview' && (
+              <OverviewList
+                currentId={focusRequest?.id ?? loadLastMainId() ?? undefined}
+                onPick={focusOn}
+              />
+            )}
             <button
               className="whole-tree-btn"
               onClick={toggleOverview}

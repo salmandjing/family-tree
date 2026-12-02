@@ -57,6 +57,12 @@ export const t = {
   wholeTreeAria: 'Voir tout l’arbre',
   backToFocus: '◎ Retour à la personne',
   backToFocusAria: 'Revenir à la vue centrée sur la personne',
+  overview: {
+    with: 'avec',
+    expand: 'Afficher les enfants',
+    collapse: 'Masquer les enfants',
+    children: (n: number) => (n === 1 ? '1 enfant' : `${n} enfants`),
+  },
 
   // Person card
   person: {

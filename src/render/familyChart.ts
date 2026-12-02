@@ -3,12 +3,10 @@
  * touches exactly one integration point (spec §2: renderer swappable). The
  * library mutates the DOM directly; React only owns the container element.
  *
- * Two view modes:
- *  - focus:    one person plus close family (ancestry 3 / progeny 2, or 2 / 1
- *              on narrow screens), centered at scale 1. The default.
- *  - overview: the whole tree, horizontal (generations are columns, siblings
- *              stack vertically), compact name-only cards. The long axis is
- *              vertical, so it pans instead of shrinking to specks.
+ * The chart always shows one person plus close family (ancestry 3 /
+ * progeny 2, or 2 / 1 on narrow screens), centered at scale 1. The whole
+ * tree is shown as an indented list instead (ui/OverviewList): a chart of 500
+ * people is either tiny or mostly empty lines.
  *
  * Every camera move goes through `applyPosition`, which clamps the scale to
  * [MIN_SCALE, MAX_SCALE]. family-chart's own "fit" (which happily goes to
@@ -20,12 +18,10 @@ import { createChart } from 'family-chart';
 import 'family-chart/styles/family-chart.css';
 import type { RenderDatum } from './adapter';
 
-export type ViewMode = 'focus' | 'overview';
-
 /** Never render below this zoom: text stops being legible. */
 export const MIN_SCALE = 0.35;
 export const MAX_SCALE = 2;
-/** Below this viewport width, focus mode shows fewer generations and compact cards. */
+/** Below this viewport width, the chart shows fewer generations and compact cards. */
 export const MOBILE_BREAKPOINT = 600;
 
 export function clampScale(k: number): number {
@@ -36,7 +32,7 @@ export function isNarrowViewport(width: number = window.innerWidth): boolean {
   return width < MOBILE_BREAKPOINT;
 }
 
-/** Layout knobs per mode, kept as data so they are easy to test and tune. */
+/** Layout knobs, kept as data so they are easy to test and tune. */
 export interface LayoutConfig {
   orientation: 'vertical' | 'horizontal';
   /** undefined = unlimited */
@@ -47,24 +43,14 @@ export interface LayoutConfig {
   /** Vertical spacing on screen (generations when vertical, siblings when horizontal). */
   cardYSpacing: number;
   compact: boolean;
+  /** Card size when compact. */
+  card?: { w: number; h: number };
 }
 
-/** Compact card size (name only). */
+/** Compact card size (name only) for narrow screens. */
 export const COMPACT_CARD = { w: 150, h: 36 };
 
-export function layoutFor(mode: ViewMode, narrow: boolean): LayoutConfig {
-  if (mode === 'overview') {
-    // Horizontal: generations are columns (x spacing), siblings stack
-    // vertically (y spacing). Card is 150x36, so 190/48 leaves clear gaps.
-    return {
-      orientation: 'horizontal',
-      ancestryDepth: undefined,
-      progenyDepth: undefined,
-      cardXSpacing: 190,
-      cardYSpacing: 48,
-      compact: true,
-    };
-  }
+export function layoutFor(narrow: boolean): LayoutConfig {
   if (narrow) {
     return {
       orientation: 'vertical',
@@ -73,6 +59,7 @@ export function layoutFor(mode: ViewMode, narrow: boolean): LayoutConfig {
       cardXSpacing: 170,
       cardYSpacing: 90,
       compact: true,
+      card: COMPACT_CARD,
     };
   }
   return {
@@ -88,14 +75,8 @@ export function layoutFor(mode: ViewMode, narrow: boolean): LayoutConfig {
 export interface ChartHandle {
   /** Push new data, keeping the current camera. */
   update(data: RenderDatum[]): void;
-  /** Focus mode on `id`: make them main and center at scale 1. */
+  /** Make `id` main and center them at scale 1. */
   focus(id: string): void;
-  /**
-   * Overview mode: lay out the whole tree from `rootId` (a top ancestor so
-   * every branch is drawn) and center vertically on `centerId`.
-   */
-  overview(rootId: string, centerId?: string): void;
-  getMode(): ViewMode;
   destroy(): void;
 }
 
@@ -120,13 +101,9 @@ interface TreeDatumLike {
 
 interface TreeLike {
   data: TreeDatumLike[];
-  dim: { width: number; height: number; x_off: number; y_off: number };
 }
 
-type Position =
-  | { kind: 'inherit' }
-  | { kind: 'center'; id?: string }
-  | { kind: 'overviewFit'; centerId?: string };
+type Position = { kind: 'inherit' } | { kind: 'center'; id?: string };
 
 const TRANSITION_MS = 600;
 const DEV = import.meta.env.DEV;
@@ -142,9 +119,8 @@ export function createFamilyChart(
   initialMainId?: string,
 ): ChartHandle {
   let data = initialData;
-  let mode: ViewMode = 'focus';
   let narrow = isNarrowViewport();
-  // The person focus mode centers on (also what overview centers around).
+  // The person the chart is centered on.
   let focusId = initialMainId && has(initialMainId) ? initialMainId : data[0]?.id;
   let chart: ReturnType<typeof createChart> | null = null;
   let requested: Position | null = null;
@@ -204,35 +180,18 @@ export function createFamilyChart(
       return;
     }
 
-    if (pos.kind === 'center') {
-      const card = findCard(tree, pos.id);
-      if (!card) return;
-      const k = 1;
-      setTransform(k, W / 2 - card.x * k, H / 2 - card.y * k, transition);
-      return;
-    }
+    const card = findCard(tree, pos.id);
+    if (!card) return;
+    const k = 1;
+    setTransform(k, W / 2 - card.x * k, H / 2 - card.y * k, transition);
 
-    // overviewFit: fit the generation axis (width), clamp, center on a person.
-    const { dim } = tree;
-    const k = clampScale(Math.min(1, W / dim.width));
-    const card = findCard(tree, pos.centerId);
-    const contentLeft = -dim.x_off; // left edge of content in layout units
-    const x =
-      dim.width * k <= W
-        ? (W - dim.width * k) / 2 - contentLeft * k // whole width fits: center it
-        : W / 2 - (card ? card.x : 0) * k; // too wide even at min scale: center on person
-    const y = H / 2 - (card ? card.y : 0) * k;
-    setTransform(k, x, y, transition);
   }
 
-  function build(nextMode: ViewMode, mainId: string, position: Position) {
+  function build(mainId: string, position: Position) {
     container.innerHTML = '';
-    mode = nextMode;
     narrow = isNarrowViewport();
-    const cfg = layoutFor(mode, narrow);
-    container.dataset.viewMode = mode;
+    const cfg = layoutFor(narrow);
     container.classList.toggle('tree-compact', cfg.compact);
-    container.classList.toggle('tree-overview', mode === 'overview');
 
     const f3Chart = createChart(container, data as never)
       .setTransitionTime(TRANSITION_MS)
@@ -250,8 +209,8 @@ export function createFamilyChart(
     if (cfg.compact) {
       f3Card
         .setCardDisplay([['first name', 'last name']])
-        .setCardDim({ w: COMPACT_CARD.w, h: COMPACT_CARD.h })
-        .setMiniTree(mode !== 'overview')
+        .setCardDim({ w: (cfg.card ?? COMPACT_CARD).w, h: (cfg.card ?? COMPACT_CARD).h })
+        .setMiniTree(true)
         .setStyle('rect');
     } else {
       f3Card
@@ -279,9 +238,7 @@ export function createFamilyChart(
         requested ??
         (props.tree_position === 'inherit' && !props.initial
           ? { kind: 'inherit' }
-          : mode === 'overview'
-            ? { kind: 'overviewFit', centerId: focusId }
-            : { kind: 'center' });
+          : { kind: 'center' });
       requested = null;
       props.initial = false;
       props.tree_position = 'inherit';
@@ -316,16 +273,15 @@ export function createFamilyChart(
     chart.updateTree({ tree_position: 'inherit', transition_time: transition } as never);
   }
 
-  // Re-lay out if the viewport crosses the mobile breakpoint (focus mode only;
-  // overview looks the same at any width).
+  // Re-lay out if the viewport crosses the mobile breakpoint.
   function onResize() {
-    if (mode === 'focus' && isNarrowViewport() !== narrow && focusId) {
-      build('focus', focusId, { kind: 'center', id: focusId });
+    if (isNarrowViewport() !== narrow && focusId) {
+      build(focusId, { kind: 'center', id: focusId });
     }
   }
   window.addEventListener('resize', onResize);
 
-  if (focusId) build('focus', focusId, { kind: 'center', id: focusId });
+  if (focusId) build(focusId, { kind: 'center', id: focusId });
 
   return {
     update(next: RenderDatum[]) {
@@ -337,7 +293,7 @@ export function createFamilyChart(
       if (current && !has(current)) {
         const fallback = focusId && has(focusId) ? focusId : next[0]?.id;
         if (fallback) {
-          if (mode === 'focus') focusId = fallback;
+          focusId = fallback;
           chart.updateMainId(fallback);
           render({ kind: 'center', id: fallback });
           return;
@@ -349,20 +305,13 @@ export function createFamilyChart(
     focus(id: string) {
       if (!has(id)) return;
       focusId = id;
-      if (mode !== 'focus' || !chart) {
-        build('focus', id, { kind: 'center', id });
+      if (!chart) {
+        build(id, { kind: 'center', id });
         return;
       }
       chart.updateMainId(id);
       render({ kind: 'center', id });
     },
-    overview(rootId: string, centerId?: string) {
-      if (centerId && has(centerId)) focusId = centerId;
-      const root = has(rootId) ? rootId : focusId;
-      if (!root) return;
-      build('overview', root, { kind: 'overviewFit', centerId: focusId });
-    },
-    getMode: () => mode,
     destroy() {
       window.removeEventListener('resize', onResize);
       chart = null;
