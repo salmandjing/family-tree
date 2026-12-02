@@ -188,3 +188,24 @@ test('data persists across reload (IndexedDB)', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.tree-canvas').getByText('Persist', { exact: false }).first()).toBeVisible();
 });
+
+test('adding a spouse to a single parent can make them the kids’ other parent', async ({ page }) => {
+  const card = await addFirstPerson(page);
+  await card.getByLabel(/Prénom/i).fill('Donon');
+  // Sex not set yet: the quick prompt is shown; answer it.
+  await card.getByRole('group', { name: /Homme ou femme/ }).getByRole('button', { name: 'Homme' }).click();
+  await expect(card.getByRole('group', { name: /Homme ou femme/ })).toHaveCount(0);
+  await addRelative(page, /\+ Enfant/i, 'Kid');
+  await focusPerson(page, 'Donon');
+
+  await page.getByRole('dialog').getByRole('button', { name: /\+ Conjoint/i }).click();
+  const picker = page.locator('.spouse-picker');
+  await expect(picker.getByText(/aussi le parent de : Kid/)).toBeVisible();
+  await picker.getByRole('button', { name: /Oui, même parent/ }).click();
+
+  const spouse = page.getByRole('dialog');
+  await expect(spouse.getByText(/Personne sans nom/i)).toBeVisible();
+  // Defaulted to the opposite sex of Donon, and already linked to the kid.
+  await expect(spouse.locator('.person-form select')).toHaveValue('F');
+  await expect(spouse.locator('.relatives', { hasText: 'Enfants' }).getByText('Kid')).toBeVisible();
+});

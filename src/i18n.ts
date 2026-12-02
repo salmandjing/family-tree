@@ -55,6 +55,8 @@ export const t = {
   // Tree canvas
   wholeTree: '⤢ Voir tout l’arbre',
   wholeTreeAria: 'Voir tout l’arbre',
+  backToFocus: '◎ Retour à la personne',
+  backToFocusAria: 'Revenir à la vue centrée sur la personne',
 
   // Person card
   person: {
@@ -67,6 +69,11 @@ export const t = {
     addPhoto: '+ Photo',
     whichPartner: 'Ajouter un enfant avec quel conjoint ?',
     unknownPartner: 'Conjoint inconnu',
+    spouseSameParent: (kids: string) =>
+      `Le nouveau conjoint est-il aussi le parent de : ${kids} ?`,
+    spouseYes: 'Oui, même parent',
+    spouseNo: 'Non, autre conjoint',
+    sexMissing: 'Homme ou femme ?',
     cancel: 'Annuler',
     givenName: 'Prénom',
     familyName: 'Nom de famille',

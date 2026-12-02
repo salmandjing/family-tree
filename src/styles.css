@@ -310,6 +310,33 @@ button.primary {
   margin-bottom: 12px;
 }
 
+.spouse-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spouse-picker-group p {
+  margin: 0;
+}
+
+.sex-prompt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #fff7e6;
+  border: 1px solid #f0c36d;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.sex-prompt span {
+  font-weight: 600;
+  margin-right: auto;
+}
+
 .relatives {
   margin-top: 16px;
 }
@@ -620,4 +647,19 @@ button.danger {
   .panel {
     width: 100vw;
   }
+}
+
+/* ── Compact (name-only) cards: overview mode and narrow screens ───────────── */
+.tree-canvas.tree-compact .card-inner.card-rect {
+  box-sizing: border-box;
+  padding: 2px 8px;
+  font-size: 13px;
+  line-height: 1.2;
+  justify-content: center;
+}
+
+.tree-canvas.tree-compact .card-inner.card-rect > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

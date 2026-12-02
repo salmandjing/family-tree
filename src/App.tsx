@@ -8,7 +8,8 @@ import { useSync } from './app/useSync';
 import { backupEnabled, getStoredPassphrase } from './app/config';
 import { hasRenderableData } from './render/adapter';
 import { Toolbar } from './ui/Toolbar';
-import { TreeCanvas } from './ui/TreeCanvas';
+import { TreeCanvas, type FocusRequest } from './ui/TreeCanvas';
+import type { ViewMode } from './render/familyChart';
 import { PersonCard } from './ui/PersonCard';
 import { EmptyState } from './ui/EmptyState';
 import { HistoryPanel } from './ui/HistoryPanel';
@@ -25,20 +26,30 @@ function Workspace() {
   const tree = useTree();
   const { status, conflict, resolveConflict, retry } = useSync();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focusId, setFocusId] = useState<string | undefined>(undefined);
-  const [fitNonce, setFitNonce] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>(undefined);
+  const [viewMode, setViewMode] = useState<ViewMode>('focus');
   const [panel, setPanel] = useState<Panel>('none');
+
+  // Center on a person in focus mode (a new request even for the same id, so
+  // tapping the current person re-centers).
+  const focusOn = (id: string) => {
+    setViewMode('focus');
+    setFocusRequest((r) => ({ id, n: (r?.n ?? 0) + 1 }));
+  };
 
   const select = (id: string) => {
     setSelectedId(id);
-    setFocusId(id);
+    focusOn(id);
   };
 
-  // Close any open card and zoom out to the whole tree.
-  const showWholeTree = () => {
-    setSelectedId(null);
-    setFocusId(undefined);
-    setFitNonce((n) => n + 1);
+  // Toggle focus <-> whole-tree overview. Entering overview closes the card.
+  const toggleOverview = () => {
+    if (viewMode === 'focus') {
+      setSelectedId(null);
+      setViewMode('overview');
+    } else {
+      setViewMode('focus');
+    }
   };
 
   return (
@@ -53,13 +64,18 @@ function Workspace() {
       <main className="workspace">
         {hasRenderableData(tree) ? (
           <>
-            <TreeCanvas onSelect={select} focusId={focusId} fitNonce={fitNonce} />
+            <TreeCanvas
+              onSelect={select}
+              onOverviewPick={focusOn}
+              focusRequest={focusRequest}
+              mode={viewMode}
+            />
             <button
               className="whole-tree-btn"
-              onClick={showWholeTree}
-              aria-label={t.wholeTreeAria}
+              onClick={toggleOverview}
+              aria-label={viewMode === 'focus' ? t.wholeTreeAria : t.backToFocusAria}
             >
-              {t.wholeTree}
+              {viewMode === 'focus' ? t.wholeTree : t.backToFocus}
             </button>
           </>
         ) : (
