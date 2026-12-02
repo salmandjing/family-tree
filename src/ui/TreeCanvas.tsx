@@ -2,8 +2,8 @@
  * TreeCanvas — mounts the family-chart renderer and keeps it in sync with the
  * live tree. React owns only the container div; the chart owns its DOM subtree.
  *
- * Focus mode (default) shows one person and close family at a readable scale;
- * overview mode shows everyone in a horizontal layout (see render/familyChart).
+ * The chart shows one person and close family at a readable scale. The whole
+ * tree is a separate list (OverviewList), shown on top of this.
  */
 
 import { useEffect, useRef } from 'react';
@@ -13,11 +13,7 @@ import {
   hasRenderableData,
   pickRoot,
 } from '../render/adapter';
-import {
-  createFamilyChart,
-  type ChartHandle,
-  type ViewMode,
-} from '../render/familyChart';
+import { createFamilyChart, type ChartHandle } from '../render/familyChart';
 import { initialMainId, saveLastMainId } from '../render/viewPrefs';
 import { activePersons } from '../core/operations';
 
@@ -28,22 +24,19 @@ export interface FocusRequest {
 }
 
 interface TreeCanvasProps {
-  /** Card tapped in focus mode (opens the person's card). */
+  /** Card tapped (opens the person's card). */
   onSelect: (id: string) => void;
-  /** Card tapped in overview mode (go back to focus on that person). */
-  onOverviewPick: (id: string) => void;
   focusRequest?: FocusRequest;
-  mode: ViewMode;
 }
 
-export function TreeCanvas({ onSelect, onOverviewPick, focusRequest, mode }: TreeCanvasProps) {
+export function TreeCanvas({ onSelect, focusRequest }: TreeCanvasProps) {
   const tree = useTree();
   const service = useTreeService();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ChartHandle | null>(null);
   const focusIdRef = useRef<string | undefined>(undefined);
-  const cbRef = useRef({ onSelect, onOverviewPick });
-  cbRef.current = { onSelect, onOverviewPick };
+  const cbRef = useRef({ onSelect });
+  cbRef.current = { onSelect };
   const treeRef = useRef(tree);
   treeRef.current = tree;
 
@@ -68,12 +61,7 @@ export function TreeCanvas({ onSelect, onOverviewPick, focusRequest, mode }: Tre
       chartRef.current = createFamilyChart(
         containerRef.current,
         toRenderData(current, service.avatarUrlMap()),
-        {
-          onSelect: (id) => {
-            if (chartRef.current?.getMode() === 'overview') cbRef.current.onOverviewPick(id);
-            else cbRef.current.onSelect(id);
-          },
-        },
+        { onSelect: (id) => cbRef.current.onSelect(id) },
         mainId,
       );
     })();
@@ -89,26 +77,13 @@ export function TreeCanvas({ onSelect, onOverviewPick, focusRequest, mode }: Tre
     chartRef.current.update(toRenderData(tree, service.avatarUrlMap()));
   }, [tree, service, renderable]);
 
-  // Center on a requested person (card tap, search, navigation). Runs before
-  // the mode effect so "pick in overview" lands directly in focus on them.
+  // Center on a requested person (card tap, search, list pick, navigation).
   useEffect(() => {
     if (!focusRequest) return;
     focusIdRef.current = focusRequest.id;
     saveLastMainId(focusRequest.id);
     chartRef.current?.focus(focusRequest.id);
   }, [focusRequest]);
-
-  // Switch between focus and overview.
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || chart.getMode() === mode) return;
-    if (mode === 'overview') {
-      const root = pickRoot(treeRef.current);
-      if (root) chart.overview(root, focusIdRef.current);
-    } else if (focusIdRef.current) {
-      chart.focus(focusIdRef.current);
-    }
-  }, [mode]);
 
   // Tear down on unmount.
   useEffect(() => {

@@ -36,7 +36,6 @@ const settle = (page: Page) => page.waitForTimeout(1200);
 interface Snapshot {
   cards: number;
   k: number;
-  mode: string | undefined;
   svg: { left: number; top: number; right: number; bottom: number; width: number };
   main: { left: number; top: number; right: number; bottom: number; text: string } | null;
   overlaps: number;
@@ -66,7 +65,6 @@ function snapshot(page: Page): Promise<Snapshot> {
     return {
       cards: document.querySelectorAll('.card_cont').length,
       k: Number(cont.dataset.zoomK),
-      mode: cont.dataset.viewMode,
       svg: { left: svgR.left, top: svgR.top, right: svgR.right, bottom: svgR.bottom, width: svgR.width },
       main: m
         ? { left: m.left, top: m.top, right: m.right, bottom: m.bottom, text: (mainEl as HTMLElement).innerText.trim() }
@@ -115,35 +113,32 @@ test.describe('desktop 1342x898', () => {
 
     // Focus mode on load: readable, few cards, main centered at scale 1.
     const focus = await snapshot(page);
-    expect(focus.mode).toBe('focus');
     expect(focus.cards).toBeLessThanOrEqual(60);
     expect(focus.k).toBe(1);
     expectMainInView(focus);
     await expect(page.getByText(/Enregistré sur cet appareil/)).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('desktop-focus.png') });
 
-    // Overview: everyone, horizontal, legible, no overlaps, pans vertically.
+    // Whole tree: an indented list with everyone, readable without zooming.
     await page.getByRole('button', { name: /Voir tout l’arbre/ }).click();
-    await settle(page);
-    const over = await snapshot(page);
-    expect(over.mode).toBe('overview');
-    expect(over.cards).toBe(TREE.persons.length);
-    expect(over.k).toBeGreaterThanOrEqual(MIN_SCALE);
-    expect(over.overlaps).toBe(0);
-    expect(over.bbox.height).toBeGreaterThan(over.bbox.width);
-    // Every generation column is on screen; the rest is a vertical pan away.
-    expect(over.bbox.width).toBeLessThanOrEqual(over.svg.width);
+    const list = page.getByTestId('overview-list');
+    await expect(list).toBeVisible();
     await expect(page.getByRole('button', { name: /Revenir à la vue/ })).toBeVisible();
+    const names = await list.locator('.ov-name').evaluateAll((els) =>
+      els.map((e) => e.textContent?.trim() ?? ''),
+    );
+    expect(new Set(names).size).toBe(TREE.persons.length);
+    const fontPx = await list.locator('.ov-name').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    expect(fontPx).toBeGreaterThanOrEqual(14);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath('desktop-overview.png') });
 
-    // Picking a card in overview returns to focus on that person.
-    const idx = await onScreenCardIndex(page);
-    expect(idx).toBeGreaterThanOrEqual(0);
-    const picked = (await page.locator('.card_cont .card').nth(idx).innerText()).trim();
-    await page.locator('.card_cont .card').nth(idx).click();
+    // Picking a name in the list returns to the chart centered on them.
+    const picked = 'G3-2-1 Exemple';
+    await list.getByRole('button', { name: picked, exact: true }).click();
+    await expect(list).toHaveCount(0);
     await settle(page);
     const back = await snapshot(page);
-    expect(back.mode).toBe('focus');
     expect(back.k).toBe(1);
     expect(back.main!.text).toContain(picked);
     expectMainInView(back);
@@ -181,22 +176,21 @@ test.describe('desktop 1342x898', () => {
 test.describe('mobile 390x844', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('focus is readable with no page overflow; overview stays >= min scale', async ({ page }) => {
+  test('chart is readable with no page overflow; whole-tree list fits the width', async ({ page }) => {
     await resetAndImport(page);
     const focus = await snapshot(page);
-    expect(focus.mode).toBe('focus');
     expect(focus.k).toBe(1);
     expectMainInView(focus);
     expect(focus.scrollWidth).toBeLessThanOrEqual(focus.innerWidth);
     await page.screenshot({ path: test.info().outputPath('mobile-focus.png') });
 
     await page.getByRole('button', { name: /Voir tout l’arbre/ }).click();
-    await settle(page);
-    const over = await snapshot(page);
-    expect(over.mode).toBe('overview');
-    expect(over.k).toBeGreaterThanOrEqual(MIN_SCALE);
-    expect(over.overlaps).toBe(0);
-    expect(over.scrollWidth).toBeLessThanOrEqual(over.innerWidth);
+    const list = page.getByTestId('overview-list');
+    await expect(list).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // The deepest generation still fits the phone width (no sideways scroll).
+    const listOverflow = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
+    expect(listOverflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: test.info().outputPath('mobile-overview.png') });
   });
 });

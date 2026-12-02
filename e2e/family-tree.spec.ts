@@ -161,9 +161,18 @@ test('"Whole tree" reveals all branches after focusing a deep leaf', async ({ pa
 
   await page.getByRole('button', { name: /Voir tout/i }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0); // card closed
-  await page.waitForTimeout(700);
-  // Whole tree must render every one of the 5 people (all branches revealed).
-  await expect(page.locator('.tree-canvas .card-inner')).toHaveCount(5);
+  // The whole-tree list shows every one of the 5 people (all branches).
+  const list = page.getByTestId('overview-list');
+  await expect(list.locator('.ov-name')).toHaveCount(5);
+  // Branches are nested under their parent.
+  await expect(
+    list.locator('.ov-item', { has: page.getByRole('button', { name: 'BranchB', exact: true }) })
+      .getByRole('button', { name: 'LeafB', exact: true }),
+  ).toBeVisible();
+  // Tapping a name goes back to the chart, centered on that person.
+  await list.getByRole('button', { name: 'LeafB', exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('.card.card-main', { hasText: 'LeafB' })).toHaveCount(1);
 });
 
 test('delete-forever removes a person and the app stays responsive', async ({ page }) => {
