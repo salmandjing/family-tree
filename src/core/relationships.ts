@@ -14,6 +14,7 @@ import {
   addUnion,
   getPerson,
   getUnion,
+  updateUnion,
   type Clock,
 } from './operations';
 import type { ChildRelation, FamilyTree, Person, Union } from './types';
@@ -71,11 +72,50 @@ export function siblingIds(tree: FamilyTree, personId: string): string[] {
   return [...ids];
 }
 
+/**
+ * Unions where `personId` is the ONLY partner ("solo" unions). These come from
+ * adding a child before the co-parent is known; a spouse added later is usually
+ * that missing co-parent.
+ */
+export function soloUnions(tree: FamilyTree, personId: string): Union[] {
+  return unionsAsPartner(tree, personId).filter(
+    (u) => u.partners.length === 1,
+  );
+}
+
+// ── Sex defaults ─────────────────────────────────────────────────────────────
+
+/** The opposite sex, or 'unknown' when the input is unknown. */
+export function oppositeSex(sex: Person['sex']): Person['sex'] {
+  if (sex === 'M') return 'F';
+  if (sex === 'F') return 'M';
+  return 'unknown';
+}
+
+/**
+ * Fill in `sex` on a new partner from the person they are partnered with, but
+ * only when the caller did not choose one. Keeps every explicit choice.
+ */
+function withDefaultPartnerSex(
+  input: NewPersonInput,
+  partner: Person | undefined,
+): NewPersonInput {
+  if (input.sex !== undefined || !partner) return input;
+  const sex = oppositeSex(partner.sex);
+  return sex === 'unknown' ? input : { ...input, sex };
+}
+
 // ── "Big button" composed operations (spec §9) ──────────────────────────────
 
 /**
- * Add a spouse/partner to `personId`. Creates the new person and a union
- * linking the two. Returns the new person and the union so the UI can react.
+ * Add a spouse/partner to `personId`. Creates the new person and links them.
+ *
+ * - The new spouse's sex defaults to the opposite of `personId`'s (if known and
+ *   `input.sex` is not given).
+ * - `opts.joinUnionId`: join an existing solo union of `personId` instead of
+ *   creating a new one, so children already in it get both parents.
+ * - Without `joinUnionId`, a solo union with NO children is reused
+ *   automatically (it is an empty leftover and would otherwise linger).
  */
 export function addSpouse(
   tree: FamilyTree,
@@ -83,9 +123,30 @@ export function addSpouse(
   input: NewPersonInput = {},
   status: Union['status'] = 'married',
   clock?: Clock,
+  opts: { joinUnionId?: string } = {},
 ): { tree: FamilyTree; person: Person; union: Union } {
-  if (!getPerson(tree, personId)) throw new Error(`Person ${personId} not found`);
-  const added = addPerson(tree, input, clock);
+  const person = getPerson(tree, personId);
+  if (!person) throw new Error(`Person ${personId} not found`);
+
+  let joinId = opts.joinUnionId;
+  if (joinId) {
+    const u = getUnion(tree, joinId);
+    if (!u) throw new Error(`Union ${joinId} not found`);
+    if (u.partners.length !== 1 || u.partners[0] !== personId) {
+      throw new Error(`Union ${joinId} is not a solo union of ${personId}`);
+    }
+  } else {
+    joinId = soloUnions(tree, personId).find((u) => u.children.length === 0)?.id;
+  }
+
+  const added = addPerson(tree, withDefaultPartnerSex(input, person), clock);
+
+  if (joinId) {
+    const withPartner = addPartnerToUnion(added.tree, joinId, added.person.id, clock);
+    const withStatus = updateUnion(withPartner, joinId, (u) => ({ ...u, status }), clock);
+    return { tree: withStatus, person: added.person, union: getUnion(withStatus, joinId)! };
+  }
+
   const withUnion = addUnion(
     added.tree,
     [personId, added.person.id],
@@ -162,10 +223,14 @@ export function addParent(
   if (!getPerson(tree, personId)) throw new Error(`Person ${personId} not found`);
 
   const existingParentUnions = unionsAsChild(tree, personId);
-  const added = addPerson(tree, input, clock);
-
   // Prefer joining an existing parent union that has fewer than 2 partners.
   const joinable = existingParentUnions.find((u) => u.partners.length < 2);
+  // The second parent defaults to the opposite sex of the first.
+  const coParent = joinable?.partners[0]
+    ? getPerson(tree, joinable.partners[0])
+    : undefined;
+  const added = addPerson(tree, withDefaultPartnerSex(input, coParent), clock);
+
   if (joinable) {
     const withPartner = addPartnerToUnion(
       added.tree,

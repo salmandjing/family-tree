@@ -18,6 +18,7 @@ import {
   addSpouse,
   childIds,
   parentIds,
+  soloUnions,
   spouseIds,
   unionsAsPartner,
 } from '../core/relationships';
@@ -97,6 +98,7 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [childPickerOpen, setChildPickerOpen] = useState(false);
+  const [spousePickerOpen, setSpousePickerOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(person ? toDraft(person) : null);
 
   // Re-seed the draft only when a different person is opened, so background
@@ -104,6 +106,8 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
   useEffect(() => {
     const p = getPerson(service.getTree(), personId);
     setDraft(p ? toDraft(p) : null);
+    setChildPickerOpen(false);
+    setSpousePickerOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personId]);
 
@@ -160,16 +164,32 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
       onSelect(newId);
     });
 
-  const handleAddSpouse = () =>
+  /** `joinUnionId`: make the new spouse the other parent of that union's kids. */
+  const handleAddSpouse = (joinUnionId?: string) =>
     run(async () => {
       let newId = '';
       await service.apply((t, clock) => {
-        const res = addSpouse(t, personId, { given: '' }, 'married', clock);
+        const res = addSpouse(t, personId, { given: '' }, 'married', clock, {
+          joinUnionId,
+        });
         newId = res.person.id;
         return res.tree;
       });
+      setSpousePickerOpen(false);
       onSelect(newId);
     });
+
+  // Children already listed under this person alone (co-parent never added).
+  const soloWithKids = soloUnions(tree, personId).filter((u) => u.children.length > 0);
+
+  function onAddSpouseClick() {
+    if (soloWithKids.length > 0) {
+      setChildPickerOpen(false);
+      setSpousePickerOpen(true); // ask: is the new spouse these kids' parent?
+    } else {
+      handleAddSpouse();
+    }
+  }
 
   const handleAddChild = (unionId?: string) =>
     run(async () => {
@@ -186,6 +206,7 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
   function onAddChildClick() {
     const unions = unionsAsPartner(tree, personId);
     if (unions.length > 1) {
+      setSpousePickerOpen(false);
       setChildPickerOpen(true); // ask which co-parent (polygamy case)
     } else {
       handleAddChild(unions[0]?.id);
@@ -226,7 +247,7 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
         <button className="big-btn" disabled={busy} onClick={handleAddParent}>
           {t.person.addParent}
         </button>
-        <button className="big-btn" disabled={busy} onClick={handleAddSpouse}>
+        <button className="big-btn" disabled={busy} onClick={onAddSpouseClick}>
           {t.person.addSpouse}
         </button>
         <button className="big-btn" disabled={busy} onClick={onAddChildClick}>
@@ -247,6 +268,38 @@ export function PersonCard({ personId, onSelect, onClose }: PersonCardProps) {
           onChange={(e) => handlePhoto(e.target.files?.[0])}
         />
       </div>
+
+      {draft.sex === 'unknown' && (
+        <div className="sex-prompt" role="group" aria-label={t.person.sexMissing}>
+          <span>{t.person.sexMissing}</span>
+          <button onClick={() => edit({ sex: 'M' })}>{t.person.sexMale}</button>
+          <button onClick={() => edit({ sex: 'F' })}>{t.person.sexFemale}</button>
+        </div>
+      )}
+
+      {spousePickerOpen && (
+        <div className="child-picker spouse-picker">
+          {soloWithKids.map((u) => {
+            const kids = u.children
+              .map((c) => displayName(getPerson(tree, c.personId)))
+              .join(', ');
+            return (
+              <div key={u.id} className="spouse-picker-group">
+                <p>{t.person.spouseSameParent(kids)}</p>
+                <button disabled={busy} onClick={() => handleAddSpouse(u.id)}>
+                  {t.person.spouseYes}
+                </button>
+              </div>
+            );
+          })}
+          <button disabled={busy} onClick={() => handleAddSpouse()}>
+            {t.person.spouseNo}
+          </button>
+          <button className="secondary" onClick={() => setSpousePickerOpen(false)}>
+            {t.person.cancel}
+          </button>
+        </div>
+      )}
 
       {childPickerOpen && (
         <div className="child-picker">

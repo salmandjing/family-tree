@@ -1,6 +1,9 @@
 /**
  * TreeCanvas — mounts the family-chart renderer and keeps it in sync with the
  * live tree. React owns only the container div; the chart owns its DOM subtree.
+ *
+ * Focus mode (default) shows one person and close family at a readable scale;
+ * overview mode shows everyone in a horizontal layout (see render/familyChart).
  */
 
 import { useEffect, useRef } from 'react';
@@ -9,27 +12,40 @@ import {
   toRenderData,
   hasRenderableData,
   pickRoot,
-  type RenderDatum,
 } from '../render/adapter';
 import {
   createFamilyChart,
   type ChartHandle,
+  type ViewMode,
 } from '../render/familyChart';
+import { initialMainId, saveLastMainId } from '../render/viewPrefs';
+import { activePersons } from '../core/operations';
 
-interface TreeCanvasProps {
-  onSelect: (id: string) => void;
-  focusId?: string;
-  /** Increment to request a "fit whole tree" view. */
-  fitNonce?: number;
+/** A request to center on a person; `n` changes on every request. */
+export interface FocusRequest {
+  id: string;
+  n: number;
 }
 
-export function TreeCanvas({ onSelect, focusId, fitNonce }: TreeCanvasProps) {
+interface TreeCanvasProps {
+  /** Card tapped in focus mode (opens the person's card). */
+  onSelect: (id: string) => void;
+  /** Card tapped in overview mode (go back to focus on that person). */
+  onOverviewPick: (id: string) => void;
+  focusRequest?: FocusRequest;
+  mode: ViewMode;
+}
+
+export function TreeCanvas({ onSelect, onOverviewPick, focusRequest, mode }: TreeCanvasProps) {
   const tree = useTree();
   const service = useTreeService();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ChartHandle | null>(null);
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
+  const focusIdRef = useRef<string | undefined>(undefined);
+  const cbRef = useRef({ onSelect, onOverviewPick });
+  cbRef.current = { onSelect, onOverviewPick };
+  const treeRef = useRef(tree);
+  treeRef.current = tree;
 
   const renderable = hasRenderableData(tree);
 
@@ -39,16 +55,27 @@ export function TreeCanvas({ onSelect, focusId, fitNonce }: TreeCanvasProps) {
     if (!el || !renderable || chartRef.current) return;
     let cancelled = false;
     (async () => {
-      const data: RenderDatum[] = toRenderData(tree, service.avatarUrlMap());
       // Warm avatar URLs so photos appear on first paint.
       await Promise.all(
         tree.photos.map((p) => service.getAvatarUrl(p.id)),
       );
       if (cancelled || !containerRef.current) return;
-      const withAvatars = toRenderData(tree, service.avatarUrlMap());
-      chartRef.current = createFamilyChart(containerRef.current, withAvatars || data, {
-        onSelect: (id) => onSelectRef.current(id),
-      });
+      const current = treeRef.current;
+      const activeIds = new Set(activePersons(current).map((p) => p.id));
+      const mainId = initialMainId(activeIds, pickRoot(current));
+      focusIdRef.current = mainId;
+      if (mainId) saveLastMainId(mainId);
+      chartRef.current = createFamilyChart(
+        containerRef.current,
+        toRenderData(current, service.avatarUrlMap()),
+        {
+          onSelect: (id) => {
+            if (chartRef.current?.getMode() === 'overview') cbRef.current.onOverviewPick(id);
+            else cbRef.current.onSelect(id);
+          },
+        },
+        mainId,
+      );
     })();
     return () => {
       cancelled = true;
@@ -62,17 +89,26 @@ export function TreeCanvas({ onSelect, focusId, fitNonce }: TreeCanvasProps) {
     chartRef.current.update(toRenderData(tree, service.avatarUrlMap()));
   }, [tree, service, renderable]);
 
-  // Center on a requested person (search / navigation).
+  // Center on a requested person (card tap, search, navigation). Runs before
+  // the mode effect so "pick in overview" lands directly in focus on them.
   useEffect(() => {
-    if (chartRef.current && focusId) chartRef.current.focus(focusId);
-  }, [focusId]);
+    if (!focusRequest) return;
+    focusIdRef.current = focusRequest.id;
+    saveLastMainId(focusRequest.id);
+    chartRef.current?.focus(focusRequest.id);
+  }, [focusRequest]);
 
-  // Show the whole tree when requested: re-root on a top ancestor (so every
-  // branch is drawn, not just the currently-focused person's) and fit to view.
+  // Switch between focus and overview.
   useEffect(() => {
-    if (chartRef.current && fitNonce) chartRef.current.fit(pickRoot(tree));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitNonce]);
+    const chart = chartRef.current;
+    if (!chart || chart.getMode() === mode) return;
+    if (mode === 'overview') {
+      const root = pickRoot(treeRef.current);
+      if (root) chart.overview(root, focusIdRef.current);
+    } else if (focusIdRef.current) {
+      chart.focus(focusIdRef.current);
+    }
+  }, [mode]);
 
   // Tear down on unmount.
   useEffect(() => {
